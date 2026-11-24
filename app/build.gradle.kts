@@ -10,13 +10,31 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "pl.kolejka.karoo"
+        // Osobna aplikacja obok „Pociąg do Warszawy": inny applicationId i ID rozszerzenia.
+        applicationId = "pl.kolejka.karoo.lodz"
         minSdk = 23
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.3.1"
+        versionCode = 5
+        versionName = "0.4.0-lodz"
         // Rozkład publikowany przez .github/workflows/timetable.yml na GitHub Pages (SPEC 1.2).
-        buildConfigField("String", "MANIFEST_URL", "\"https://jach00lczyk.github.io/karoo-kolejka/manifest.json\"")
+        buildConfigField("String", "MANIFEST_URL", "\"https://lukaszzsch.github.io/karoo-kolejka-lodz/manifest.json\"")
+        // Tryb awaryjny (SPEC 6.10): kafelek liczy z bieżącej pozycji, trasa jest ignorowana.
+        buildConfigField("boolean", "NEARBY_MODE", "true")
+    }
+
+    // Stały klucz release z sekretów CI (KEYSTORE_BASE64 → plik, KEYSTORE_PASSWORD, KEY_ALIAS).
+    // Bez niego (np. build lokalny) release podpisuje się kluczem debug — wtedy każda maszyna
+    // ma inny podpis i aktualizacja wymaga odinstalowania.
+    val releaseKeystore = System.getenv("KEYSTORE_FILE")?.let { file(it) }?.takeIf { it.exists() }
+    signingConfigs {
+        if (releaseKeystore != null) {
+            create("release") {
+                storeFile = releaseKeystore
+                storePassword = System.getenv("KEYSTORE_PASSWORD")
+                keyAlias = System.getenv("KEY_ALIAS")
+                keyPassword = System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
     }
 
     buildTypes {
@@ -24,8 +42,7 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
-            // Na własny użytek: podpis debug, dopóki faza 6 nie doda klucza release z sekretów CI.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

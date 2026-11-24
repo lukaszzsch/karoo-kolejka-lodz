@@ -3,6 +3,8 @@ package pl.kolejka.karoo.domain.text
 import pl.kolejka.karoo.domain.model.Station
 import pl.kolejka.karoo.domain.model.Train
 import pl.kolejka.karoo.domain.plan.Eta
+import pl.kolejka.karoo.domain.plan.NearbyOption
+import pl.kolejka.karoo.domain.plan.NearbyRow
 import pl.kolejka.karoo.domain.plan.TileState
 import pl.kolejka.karoo.domain.plan.TrainClass
 import pl.kolejka.karoo.domain.plan.TrainOption
@@ -122,6 +124,68 @@ object TileText {
 
 
     const val CANCELLED = "ODWOŁANY"
+    const val BIKE = "\uD83D\uDEB2" // 🚲 rowerem
+    const val WALK = "\uD83D\uDEB6" // 🚶 pieszo z rowerem
+
+    /**
+     * Tryb awaryjny (SPEC 6.10): wiersz na każdy cel (Kaliska / Fabryczna / Widzew), w każdym
+     * 🚲 rowerem i 🚶 pieszo z rowerem — przy trzech celach zawsze 6 opcji; brak pociągu = „—".
+     * Wąski i szeroki kafel: linia na cel. Wysoki: nagłówek celu + linia na wariant (stacja,
+     * odjazd z opóźnieniem → przyjazd, dystans, peron jeśli się mieści, OSTATNI). Odwołane kursy
+     * planer pomija, więc tu ich nie ma. „⏱ N'" (wiek opóźnień) na końcu pierwszej linii.
+     */
+    private fun nearby(s: TileState.Nearby, m: TileModel, layout: TileLayout): List<TileLine> {
+        val approx = if (s.dataStale) " ≈" else ""
+        val lines = when (layout) {
+            TileLayout.TALL -> s.rows.flatMap { r ->
+                listOf(TileLine("→ ${NameShortener.short(m.stationName(r.targetStationId), 18)}$approx", size = LineSize.MEDIUM, keepWithNext = true)) +
+                    nearbyTall(BIKE, r.ride, keepWithNext = true) + nearbyTall(WALK, r.walk)
+            }
+            TileLayout.WIDE -> s.rows.map { r ->
+                val t = NameShortener.tiny(m.stationName(r.targetStationId), 6)
+                TileLine(listOf(Seg("$t: $BIKE ")) + wide(r.ride) + Seg(" · $WALK ") + wide(r.walk) + Seg(approx), rowEmphasis(r), times = true)
+            }
+            TileLayout.COMPACT -> s.rows.map { r ->
+                val t = NameShortener.tiny(m.stationName(r.targetStationId), 4)
+                TileLine(listOf(Seg("$t $BIKE")) + compactTime(r.ride) + Seg(" $WALK") + compactTime(r.walk), rowEmphasis(r), times = true)
+            }
+        }
+        return lines.mapIndexed { i, l -> if (i == 0) l.copy(trailing = delayChip(m)) else l }
+    }
+
+    private fun nearbyTall(mark: String, o: NearbyOption?, keepWithNext: Boolean = false): TileLine {
+        if (o == null) return TileLine("$mark —", Emphasis.DIM, keepWithNext = keepWithNext)
+        val t = o.train
+        fun segs(name: String, platform: Boolean) = buildList {
+            add(Seg("$mark $name ${day(o)}"))
+            addAll(depSegs(t, tight = true))
+            add(Seg("→${hm(t.labelArrival)} · ${km(o.roadM)}"))
+            if (t.isBus) add(Seg(" $BUS"))
+            if (platform) platformSeg(t)?.let { add(Seg(" ")); add(it) }
+        }
+        val full = segs(NameShortener.short(o.station.name, 16), platform = true)
+        return TileLine(
+            full, nearbyEmphasis(o), LineSize.LARGE, badge = "OSTATNI".takeIf { o.isLast }, keepWithNext = keepWithNext, times = true,
+            variants = listOf(segs(NameShortener.short(o.station.name, 16), false), segs(NameShortener.short(o.station.name, 11), false)),
+        )
+    }
+
+    /** „Zgierz 17:42 +3" / „—". */
+    private fun wide(o: NearbyOption?): List<Seg> =
+        o?.let { listOf(Seg("${NameShortener.tiny(it.station.name, 7)} ${day(it)}")) + depSegs(it.train, tight = true) } ?: listOf(Seg("—"))
+
+    private fun compactTime(o: NearbyOption?): List<Seg> =
+        o?.let { listOf(Seg(if (it.tomorrow) "j" else "")) + depSegs(it.train, tight = true) } ?: listOf(Seg("—"))
+
+    private fun day(o: NearbyOption) = if (o.tomorrow) "jutro " else ""
+
+    private fun nearbyEmphasis(o: NearbyOption) = if (o.tomorrow || o.isLast) Emphasis.WARN else Emphasis.NORMAL
+
+    private fun rowEmphasis(r: NearbyRow) = when {
+        r.ride == null && r.walk == null -> Emphasis.DIM
+        listOfNotNull(r.ride, r.walk).any { it.tomorrow || it.isLast } -> Emphasis.WARN
+        else -> Emphasis.NORMAL
+    }
 
     fun lines(m: TileModel, compact: Boolean): List<TileLine> = lines(m, if (compact) TileLayout.COMPACT else TileLayout.WIDE)
 
@@ -154,6 +218,10 @@ object TileText {
             addAll(upcomingFor(m, compact, tall))
         }
         is TileState.Ok -> ok(s, m, compact)
+        TileState.NoPosition -> listOf(TileLine("Szukam GPS…", Emphasis.DIM))
+        is TileState.NoStationNearby -> listOf(TileLine("Brak stacji ≤${km(s.radiusM)}", Emphasis.WARN)) +
+            listOfNotNull(s.nearestM?.let { TileLine("najbliższa ${km(it)}", Emphasis.DIM, LineSize.SMALL) })
+        is TileState.Nearby -> nearby(s, m, if (compact) TileLayout.COMPACT else if (tall) TileLayout.TALL else TileLayout.WIDE)
     }
 
     /**

@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Pociąg do Łodzi na nowej bazie: opóźnienia na żywo, rozkład z API PDP (2026-11-24, 0.4.0-lodz)
+
+Tryb łódzki (dotąd osobne łatki na wersji z 25.10) nałożony od nowa na aktualną wersję
+warszawską (0.3.1 + poprawki z 24.11). Z warszawskiej przechodzą: rozkład z API PDP PKP PLK,
+opóźnienia i odwołania na żywo, progresywne sprawdzanie, nowy wygląd kafelka.
+
+- Pipeline: `--region lodz|warszawa` (domyślnie `lodz`). Łódź: ŁKA + POLREGIO (`PR`) z API PDP,
+  cele Kaliska / Fabryczna / Widzew, tylko kursy z wysiadaniem na celu, przycięte po ostatnim.
+  Testy warszawskie bez zmian (fixture z `region_warszawa`), +7 testów łódzkich.
+- Tryb awaryjny (SPEC 6.10): `NearbyPlanner` liczy od oczekiwanego odjazdu, odwołane kursy
+  pomija; 6 opcji (3 cele × 🚲/🚶) w stylu kafelka 0.3.x (opóźnienie „+N", peron „[P2/t4]",
+  „⏱ N'"). Pociągi z kafelka → `DelayRepository.onShown`. +1 test opóźnień.
+- Osobna aplikacja (`pl.kolejka.karoo.lodz`, rozszerzenie `pociag_lodz`), rozkład
+  z `lukaszzsch.github.io/karoo-kolejka-lodz`, rowerem 30 km/h, stały klucz podpisu z sekretów.
+- `NameShortener`: „Łódź" jak „Warszawa"; granice słów bez `\b` (JDK 19+ nie liczy Ś/Ł).
+- Klucz API PDP: `/sdcard/Android/data/pl.kolejka.karoo.lodz/files/`.
+
 ### Rozkład: WKD na ostateczność, okrojony rozkład zamiast żadnego (2026-11-24)
 
 - **Błąd: nocny build 24.11 nie opublikował rozkładu** („valid_to 2026-11-30 < dziś+7").

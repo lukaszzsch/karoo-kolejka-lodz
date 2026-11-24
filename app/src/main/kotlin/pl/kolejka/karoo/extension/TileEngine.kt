@@ -18,9 +18,11 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.stateIn
+import pl.kolejka.karoo.BuildConfig
 import pl.kolejka.karoo.data.DelayRepository
 import pl.kolejka.karoo.data.SqliteTimetable
 import pl.kolejka.karoo.domain.delay.TrainRun
+import pl.kolejka.karoo.domain.geo.LatLon
 import pl.kolejka.karoo.domain.geo.Polyline
 import pl.kolejka.karoo.domain.geo.RouteAnalyzer
 import pl.kolejka.karoo.domain.geo.RouteGeometry
@@ -32,6 +34,7 @@ import pl.kolejka.karoo.domain.model.Train
 import pl.kolejka.karoo.domain.model.TrainRef
 import pl.kolejka.karoo.domain.plan.EtaEstimator
 import pl.kolejka.karoo.domain.plan.KarooEtaSample
+import pl.kolejka.karoo.domain.plan.NearbyPlanner
 import pl.kolejka.karoo.domain.plan.RideProgress
 import pl.kolejka.karoo.domain.plan.RouteContext
 import pl.kolejka.karoo.domain.plan.TileStabilizer
@@ -54,6 +57,10 @@ import kotlin.math.roundToLong
  * ETA/dystansu są subskrybowane tylko przy trasie i aktywnym kafelku (`WhileSubscribed`,
  * SPEC 11.2). Jedyny timer: tik minutowy przy trasie — on też wyzwala sprawdzanie opóźnień
  * pociągów z kafla ([DelayRepository.onShown], SPEC 7.3).
+ *
+ * Tryb awaryjny (BuildConfig.NEARBY_MODE, SPEC 6.10): zamiast nawigacji pozycja z Karoo.
+ * Przeliczenie przy przesunięciu o ~300 m, na tiku minutowym albo po nowych opóźnieniach —
+ * pozycja przychodzi co sekundę, a każde przeliczenie to kilkanaście zapytań do bazy.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class TileEngine(
@@ -93,8 +100,49 @@ class TileEngine(
         private var lastRemaining: Pair<Double, java.time.Instant>? = null
         private var lastLoggedState: String? = null
         private var lastLogAt = 0L
+        private val nearby = NearbyPlanner(planner, index, clock)
+        private var lastNearby: TileState.Nearby? = null
 
-        fun models(): Flow<TileModel> =
+        fun models(): Flow<TileModel> = if (BuildConfig.NEARBY_MODE) nearbyModels() else routeModels()
+
+        private fun nearbyModels(): Flow<TileModel> =
+            combine(
+                source.location.map<LatLon, LatLon?> { it }.onStart { emit(null) },
+                minuteTicker(), delays.runs, delays.status,
+            ) { p, minute, runs, st -> NearbyInput(p, minute, runs, st) }
+                .distinctUntilChanged { a, b ->
+                    a.minute == b.minute && cell(a.position) == cell(b.position) && a.runs === b.runs && a.status == b.status
+                }
+                .conflate()
+                .map { computeNearby(it.position, it.runs) }
+                .flowOn(Dispatchers.Default)
+
+        private fun computeNearby(position: LatLon?, runs: Map<TrainRef, TrainRun>): TileModel = try {
+            val now = clock.instant()
+            val state = nearby.plan(position, settings, targets, tt.dataStatus, lastNearby, runs)
+            lastNearby = state as? TileState.Nearby
+            val shown = (state as? TileState.Nearby)?.rows.orEmpty().flatMap { listOfNotNull(it.ride?.train, it.walk?.train) }.distinctBy { it.key }
+            lastShown = shown
+            delays.onShown(shown)
+            val kind = state.javaClass.simpleName
+            if (kind != lastLoggedState || clock.millis() - lastLogAt > 300_000) {
+                val desc = (state as? TileState.Nearby)?.rows.orEmpty().joinToString(" | ") { r ->
+                    "${nameOf(r.targetStationId)}: rower=${r.ride?.let { "${it.station.name} ${it.train.departure}+${it.train.delayMin}" }} pieszo=${r.walk?.let { "${it.station.name} ${it.train.departure}+${it.train.delayMin}" }}"
+                }
+                FileLog.i("Kafelek (awaryjny): $kind $desc")
+                lastLoggedState = kind
+                lastLogAt = clock.millis()
+            }
+            TileModel(
+                state, stationName = nameOf, clickable = settings.tileClickable,
+                delayAgeMin = delayAge(shown, now), delayRefreshing = delays.status.value.refreshing,
+            )
+        } catch (e: Exception) {
+            FileLog.e("Błąd obliczeń kafelka (awaryjny)", e)
+            TileModel(TileState.Computing, stationName = nameOf)
+        }
+
+        private fun routeModels(): Flow<TileModel> =
             tracker.states(source.navigation, flowOf(GeometryConfig(settings.finishRadiusM, settings.routeRadiusM)))
                 .flatMapLatest { rs ->
                     when (rs) {
@@ -191,6 +239,17 @@ class TileEngine(
     /** Pociągi z ostatniego przeliczenia kafla (z metą i stacjami po drodze) — dla przycisku w aplikacji. */
     val shownTrains: List<Train> get() = lastShown
 
+    private data class NearbyInput(
+        val position: LatLon?,
+        val minute: Long,
+        val runs: Map<TrainRef, TrainRun>,
+        val status: pl.kolejka.karoo.data.DelayStatus,
+    )
+
+    /** Komórka ~300 × 300 m (na szerokości Łodzi): zmiana komórki = przeliczenie. */
+    private fun cell(p: LatLon?): Pair<Long, Long>? =
+        p?.let { (it.lat / CELL_DEG_LAT).roundToLong() to (it.lon / CELL_DEG_LON).roundToLong() }
+
     private data class Input(val raw: RawStreams, val runs: Map<TrainRef, TrainRun>, val status: pl.kolejka.karoo.data.DelayStatus, val key: List<Long?>)
 
     /** Pociągi widoczne na kafelku — tylko o nie pytamy API (SPEC 7.3). */
@@ -227,5 +286,8 @@ class TileEngine(
     companion object {
         /** Ustalone w fazie 0 (docs/device-findings.md). */
         const val PRECISION = 5
+
+        private const val CELL_DEG_LAT = 0.0027
+        private const val CELL_DEG_LON = 0.0043
     }
 }

@@ -50,6 +50,24 @@ data class RouteContext(
 
 /** Stany wyniku; każdy ma widok kafelka (SPEC 6.9). */
 sealed interface TileState {
+    // ---- tryb awaryjny „z pozycji" (SPEC 6.10)
+
+    /** Brak pozycji GPS (jeszcze nie ma fixa). */
+    data object NoPosition : TileState
+
+    /** Żadnej stacji w promieniu; [nearestM] — najbliższa w ogóle (jeśli jest w zasięgu szukania). */
+    data class NoStationNearby(val radiusM: Double, val nearestM: Double?) : TileState
+
+    /**
+     * Jeden wiersz na grupę celów (Kaliska / Fabryczna / Widzew), w kolejności z ustawień.
+     * Każdy wiersz ma najlepszy pociąg w dwóch wariantach dojazdu na stację: rowerem
+     * i pieszo z rowerem. Null = w horyzoncie nic nie jedzie (lub nie zdążysz).
+     */
+    data class Nearby(
+        val rows: List<NearbyRow>,
+        val dataStale: Boolean = false,
+    ) : TileState
+
     data object NoRoute : TileState
     data object Computing : TileState
     data object DataMissing : TileState

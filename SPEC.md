@@ -337,6 +337,38 @@ Własny dekoder Google Encoded Polyline z parametrem precyzji (+ testy). Uproszc
 
 ---
 
+### 6.10 Tryb awaryjny „z pozycji" (wariant łódzki)
+
+Wersja „Pociąg do Łodzi" (`BuildConfig.NEARBY_MODE = true`) służy do awaryjnego powrotu z
+treningu: bez trasy i bez nawigacji, z bieżącej pozycji. `NearbyPlanner`:
+
+1. Stacje w promieniu `nearbyRadiusM` (20 km) od pozycji, najwyżej 8 najbliższych.
+   Stacja celu ≤ 1 km → `AlreadyAtTarget`; brak stacji → `NoStationNearby(najbliższa)`.
+2. Dystans po drogach = linia prosta × `roadFactor` (1,3).
+3. Dwa warianty dojazdu: rowerem `emergencyRideKmh` (30 km/h) i pieszo z rowerem `walkKmh`
+   (5 km/h). Gotowość = teraz + dojazd + `bufferMin`.
+4. Na każdej stacji pierwszy pociąg do celu, którego **oczekiwany** odjazd (z opóźnieniem,
+   6.8a) jest po gotowości (horyzont 20 h, czyli także „jutro rano"); kursy odwołane
+   i autobusy ZKA pomijane (`allowBus = false` — z rowerem zwykle się nie da).
+5. Osobno dla każdej grupy celów (domyślnie Łódź Kaliska, Łódź Fabryczna, Łódź Widzew):
+   wygrywa najwcześniejszy przyjazd do tego celu, remis → bliższa stacja. Stacja celu nie jest
+   stacją odjazdu do samej siebie, ale może nią być dla innego celu (z Widzewa na Kaliską).
+6. Histereza: poprzedni wybór zostaje, dopóki nowy nie dowozi ≥ 5 min wcześniej.
+7. Flagi: `OSTATNI` (po nim do 03:00 nic już nie jedzie), `jutro` (odjazd po najbliższej 03:00).
+
+Stany: `Nearby(rows)` — wiersz na cel z wariantami 🚲 i 🚶, `NoPosition`, `NoStationNearby`,
+`NoTrainsToday` (żadnej z opcji), plus wspólne (`DataMissing`, `DataStale`, `AlreadyAtTarget`).
+Kafelek zawsze pokazuje wszystkie 6 opcji (brak pociągu = „—"): wąski i szeroki — linia na cel,
+wysoki — nagłówek celu (blok z dwiema liniami, `keepWithNext`) i linia na wariant: stacja,
+odjazd „+N" → przyjazd, dystans, peron jeśli się mieści, OSTATNI. 9 linii — poniżej limitu
+Glance (10 w kolumnie). „⏱ N'" na końcu pierwszej linii. Opóźnienia: pociągi z kafelka trafiają
+do `DelayRepository.onShown` jak w trybie z trasą (7.3).
+
+Rozkład: `build_timetable.py --region lodz` — ŁKA + POLREGIO (kod PDP `PR`; bez PKP Intercity:
+rower tylko z rezerwacją), cele Łódź Kaliska, Łódź Fabryczna, Łódź Widzew; tylko kursy
+z wysiadaniem na którymś z celów, przycięte po ostatnim (POLREGIO jeździ po całym kraju —
+bez filtra baza > 10 MB).
+
 ## 7. Kafelek (graficzne pole danych)
 
 ### 7.1 Warianty wg rozmiaru (`ViewConfig.gridSize` / `viewSize`)
@@ -409,6 +441,9 @@ combine(routeResult, etaMinute, timetableVersion, targets, settings)
   „⏱ N'" — ile minut temu udało się pobrać opóźnienia (szare < 15, żółte < 30, potem czerwone;
   „⏱ —" gdy jeszcze ani razu); bez zasięgu liczba rośnie.
 - Brak innych timerów i pollingu.
+- Tryb awaryjny (6.10): zamiast ETA — `OnLocationChanged` (subskrypcja tylko przy aktywnym
+  kafelku, `WhileSubscribed`) skwantowane do komórki ~300 × 300 m + ten sam tik minutowy
+  i zmiana opóźnień. Przeliczenie (≤ 8 stacji × 3 cele zapytań do bazy) tylko wtedy.
 
 ### 7.4 Kliknięcie
 `PendingIntent` do `MainActivity` z `tab` zależnym od stanu (`Ok`→META, `NoRoute`→ALL, `NoStationNearFinish`→ON_ROUTE lub ALL) i `FLAG_ACTIVITY_SINGLE_TOP`. Ustawienie wyłączające klikalność (P3).

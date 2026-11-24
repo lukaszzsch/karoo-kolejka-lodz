@@ -1,5 +1,6 @@
 package pl.kolejka.karoo.extension
 
+import pl.kolejka.karoo.BuildConfig
 import android.content.Context
 import io.hammerhead.karooext.extension.DataTypeImpl
 import io.hammerhead.karooext.internal.ViewEmitter
@@ -31,7 +32,12 @@ class TrainDataType(extension: String, private val engine: () -> TileEngine) : D
         emitter.onNext(UpdateGraphicConfig(showHeader = false))
         scope.launch {
             if (config.preview) {
-                emitter.updateView(renderer.render(TileModel(PreviewData.state, PreviewData.upcoming, PreviewData.names, PreviewData.finishEta, PreviewData.REMAINING_M), config))
+                val preview = if (BuildConfig.NEARBY_MODE) {
+                    TileModel(PreviewData.nearby, stationName = PreviewData.nearbyNames)
+                } else {
+                    TileModel(PreviewData.state, PreviewData.upcoming, PreviewData.names, PreviewData.finishEta, PreviewData.REMAINING_M)
+                }
+                emitter.updateView(renderer.render(preview, config))
                 return@launch
             }
             var lastAt = 0L

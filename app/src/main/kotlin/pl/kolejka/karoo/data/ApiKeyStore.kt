@@ -8,7 +8,7 @@ import java.io.File
  * Klucz API PDP PLK na urządzeniu (SPEC 11.10). Repo i APK są publiczne, a regulamin API zabrania
  * udostępniania klucza — dlatego nie ma go w buildzie. Właściciel wgrywa go raz:
  *
- *     adb push pdp_api_key.txt /sdcard/Android/data/pl.kolejka.karoo/files/
+ *     adb push pdp_api_key.txt /sdcard/Android/data/pl.kolejka.karoo.lodz/files/
  *
  * Przy pierwszym odczycie plik jest przenoszony do pamięci prywatnej aplikacji (niedostępnej
  * przez adb bez roota) i usuwany z katalogu zewnętrznego. Klucz nigdy nie trafia do logów.

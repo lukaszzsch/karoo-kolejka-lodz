@@ -1,62 +1,59 @@
-# Pociąg do Warszawy — rozszerzenie Hammerhead Karoo
+# Pociąg do Łodzi — rozszerzenie Hammerhead Karoo
 
-Rozszerzenie [karoo-ext](https://github.com/hammerheadnav/karoo-ext). Gdy meta trasy leży przy
-stacji KM / SKM Warszawa / ŁKA / WKD, pokazuje, którym pociągiem wrócisz do Warszawy i czy na niego
-zdążysz. Projekt na własny użytek (sideload). Pełna specyfikacja: [SPEC.md](SPEC.md),
-historia zmian: [CHANGELOG.md](CHANGELOG.md).
+Rozszerzenie [karoo-ext](https://github.com/hammerheadnav/karoo-ext) na **awaryjny powrót
+pociągiem z treningu**. Bez trasy, z bieżącej pozycji: szuka stacji w promieniu 20 km i pokazuje
+najbliższe pociągi ŁKA / POLREGIO do **Łodzi Kaliskiej, Fabrycznej i Widzewa** — do każdej
+w dwóch wariantach: 🚲 rowerem (30 km/h) i 🚶 pieszo z rowerem (5 km/h), razem 6 opcji.
+Wybiera najwcześniejszy przyjazd, a nie zawsze najbliższą stację. Bez PKP Intercity (rower tylko
+z rezerwacją) i bez autobusów zastępczych. Opóźnienia i odwołania na żywo z API PKP PLK.
+
+Powstało z [„Pociąg do Warszawy”](https://github.com/jach00lczyk/karoo-kolejka) (ten sam kod;
+`NEARBY_MODE = false` i `--region warszawa` dają wersję warszawską). Projekt na własny użytek
+(sideload). Szczegóły: [SPEC.md](SPEC.md), sekcja 6.10; historia: [CHANGELOG.md](CHANGELOG.md).
 
 ## Co robi
 
-**Kafelek „Pociąg do Warszawy”** (pole danych na stronie profilu jazdy):
+**Kafelek „Pociąg do Łodzi”** (pole danych na stronie profilu jazdy):
 
-- pociągi ze stacji przy mecie do stacji docelowych: odjazd, przyjazd, peron; który złapiesz
-  na pewno, na który trzeba przycisnąć (wymagana prędkość), a który już odjechał;
-- ETA mety z Karoo (albo szacunek „≈”, gdy Karoo jej nie podaje) i czas na dojazd z mety
-  na peron;
-- ostatni pociąg dnia; gdy go nie złapiesz — stacja po drodze, z której jeszcze coś jedzie;
-- pierwsze pociągi z 2 najbliższych stacji po drodze;
-- opóźnienia i odwołania na żywo (z kluczem API, niżej) — „⏱ N'” w rogu mówi, ile minut temu
-  je sprawdzono.
+- dla każdej stacji docelowej: stacja odjazdu, odjazd (z opóźnieniem „+N” na czerwono),
+  przyjazd, dystans po drogach, peron — osobno rowerem i pieszo; „—”, gdy nic nie jedzie;
+- odwołane pociągi wypadają, a „zdążę?” liczy się od faktycznego odjazdu;
+- OSTATNI — po nim z tej stacji do tego celu nic już dziś nie jedzie; „jutro” — dziś już nic;
+- „⏱ N'” w rogu: ile minut temu sprawdzono opóźnienia.
 
-**Aplikacja** (dotknięcie kafelka lub ikona):
-
-- *Finisz* — wszystkie pociągi ze stacji przy mecie, przycisk „Sprawdź opóźnienia”;
-- *Po drodze* — stacje przy trasie z ETA i pociągami, „Prowadź do stacji”;
-- *Stacje* — rozkład dowolnej stacji na dziś i jutro;
-- *Opcje* — stacje docelowe, promienie, zapas na peronie, prędkości, sposób wyboru pociągu.
+**Aplikacja** (dotknięcie kafelka lub ikona): *Stacje* — rozkład dowolnej stacji na dziś
+i jutro; *Opcje* — stacje docelowe i zapas na peronie (zakładki *Finisz* i *Po drodze* działają
+tylko z trasą — wersja warszawska).
 
 ## Instalacja na Karoo
 
-1. APK: `./gradlew :app:assembleRelease` (→ `app/build/outputs/apk/release/`) albo artefakt
-   `apk` z ostatniego przebiegu workflow *Android*.
-2. `adb install -r app-release.apk`. **Po każdej aktualizacji zrestartuj Karoo**, bo serwis
-   rozszerzenia nie zawsze sam się restartuje.
-3. Dodaj pole „Pociąg do Warszawy” do strony profilu jazdy (najlepiej duże — mieści więcej
-   pociągów i stacji po drodze).
+1. APK: artefakt `apk` z ostatniego przebiegu workflow *Android* (plik `app-release.apk`).
+2. `adb install -r app-release.apk`. **Po każdej aktualizacji zrestartuj Karoo.**
+3. Dodaj pole „Pociąg do Łodzi” do strony profilu jazdy (najlepiej całą stronę — 6 opcji
+   z peronami).
 
-Rozkład aplikacja pobiera sama przy starcie Karoo (codziennie nowy na `gh-pages`); w trakcie
-jazdy aktualizację odkłada na później.
+Release podpisuje stały klucz z sekretów repo (`KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`,
+`KEY_ALIAS`), więc aktualizacja nie wymaga odinstalowania.
+
+Rozkład aplikacja pobiera sama przy starcie Karoo (codziennie nowy na `gh-pages`).
 
 ### Opóźnienia na żywo (klucz API)
 
-Klucza nie ma w APK (repo jest publiczne). Wgraj go raz, z Keychain prosto na Karoo:
+Klucza nie ma w APK (repo jest publiczne). Wgraj go raz na Karoo:
 
 ```bash
-security find-generic-password -a "$USER" -s karoo-kolejka-pdp-api-key -w | tr -d '\n' > /tmp/pdp_api_key.txt
-adb push /tmp/pdp_api_key.txt /sdcard/Android/data/pl.kolejka.karoo/files/ && rm /tmp/pdp_api_key.txt
+printf '%s' 'TWÓJ_KLUCZ' > /tmp/pdp_api_key.txt
+adb push /tmp/pdp_api_key.txt /sdcard/Android/data/pl.kolejka.karoo.lodz/files/ && rm /tmp/pdp_api_key.txt
 ```
 
 Aplikacja przy najbliższym sprawdzeniu przenosi klucz do pamięci prywatnej i usuwa plik
-z katalogu zewnętrznego (w logu: „Zaimportowano klucz API PDP”). Bez klucza wszystko działa
-na rozkładzie planowym, a zakładka Finisz mówi, że opóźnienia są wyłączone.
-
-Pociągi z kafelka sprawdzane są tym częściej, im bliżej odjazdu (co 30 / 10 / 5 min), i od razu
-po wyborze innej trasy — szczegóły w SPEC 7.3.
+(w logu: „Zaimportowano klucz API PDP”). Bez klucza wszystko działa na rozkładzie planowym.
+Pociągi z kafelka sprawdzane są tym częściej, im bliżej odjazdu (co 30 / 10 / 5 min).
 
 ### Log
 
 ```bash
-adb pull /sdcard/Android/data/pl.kolejka.karoo/files/logs/
+adb pull /sdcard/Android/data/pl.kolejka.karoo.lodz/files/logs/
 ```
 
 Ostatnie wpisy widać też w aplikacji, w ekranie „O danych”.
@@ -83,19 +80,19 @@ Kod: `domain/` — czysty Kotlin (planer, geometria trasy, ETA, opóźnienia) z 
 ```bash
 cd pipeline
 uv run --python 3.12 --with-requirements requirements.txt pytest
-PDP_API_KEY=$(security find-generic-password -a "$USER" -s karoo-kolejka-pdp-api-key -w) \
-  uv run --python 3.12 python build_timetable.py --out dist
+PDP_API_KEY=… uv run --python 3.12 python build_timetable.py --out dist                    # region lodz
+PDP_API_KEY=… uv run --python 3.12 python build_timetable.py --out dist --region warszawa
 ```
 
 Workflow *timetable* robi to codziennie i publikuje SQLite z manifestem na `gh-pages`.
 
-Klucz API PDP PLK leży wyłącznie w Keychain (lokalnie) i w sekrecie repo `PDP_API_KEY` (workflow).
+Klucz API PDP PLK leży wyłącznie u właściciela i w sekrecie repo `PDP_API_KEY` (workflow).
 Regulamin API zabrania udostępniania klucza, a repo i APK są publiczne — nigdy nie wpisuj go do
 plików. Gdy Python nie ufa certyfikatowi (proxy z własnym CA), dodaj
 `SSL_CERT_FILE=<eksport certyfikatów systemowych>`.
 
 ## Dane
 
-Rozkład i opóźnienia Kolei Mazowieckich, SKM Warszawa, Łódzkiej Kolei Aglomeracyjnej i WKD:
-PKP Polskie Linie Kolejowe S.A., [Otwarte Dane Kolejowe](https://pdp-api.plk-sa.pl)
-(do 3.11.2026: GTFS [Mikołaja Kuranowskiego](https://mkuran.pl/gtfs/)).
+Rozkład i opóźnienia Łódzkiej Kolei Aglomeracyjnej i POLREGIO: PKP Polskie Linie Kolejowe S.A.,
+[Otwarte Dane Kolejowe](https://pdp-api.plk-sa.pl) (do 24.11.2026: GTFS
+[Mikołaja Kuranowskiego](https://mkuran.pl/gtfs/)).

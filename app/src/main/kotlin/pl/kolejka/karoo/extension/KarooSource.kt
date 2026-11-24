@@ -4,6 +4,7 @@ import io.hammerhead.karooext.KarooSystemService
 import io.hammerhead.karooext.models.DataType
 import io.hammerhead.karooext.models.HttpResponseState
 import io.hammerhead.karooext.models.OnHttpResponse
+import io.hammerhead.karooext.models.OnLocationChanged
 import io.hammerhead.karooext.models.OnNavigationState
 import io.hammerhead.karooext.models.OnNavigationState.NavigationState
 import io.hammerhead.karooext.models.LaunchPinDrop
@@ -51,6 +52,12 @@ interface KarooSource {
     /** Czy trwa nagrywanie jazdy (pauza też się liczy jako jazda). */
     val recording: Flow<Boolean>
 
+    /**
+     * Bieżąca pozycja (karoo-ext 1.1.3+: `OnLocationChanged`). Subskrybowana tylko przez
+     * kafelek w trybie awaryjnym, gdy jest widoczny (SPEC 6.10, 11.2).
+     */
+    val location: Flow<LatLon>
+
     /** „Prowadź do stacji" — Karoo otwiera pinezkę z opcją nawigacji (SPEC 4.1). */
     fun navigateTo(station: Station): Boolean
 
@@ -88,6 +95,8 @@ class RealKarooSource(private val karoo: KarooSystemService) : KarooSource {
     override fun stream(dataTypeId: String): Flow<StreamState> = karoo.streamDataFlow(dataTypeId)
 
     override val recording: Flow<Boolean> = karoo.consumerFlow<RideState>().map { it !is RideState.Idle }
+
+    override val location: Flow<LatLon> = karoo.consumerFlow<OnLocationChanged>().map { LatLon(it.lat, it.lng) }
 
     override fun navigateTo(station: Station): Boolean = karoo.dispatch(
         LaunchPinDrop(

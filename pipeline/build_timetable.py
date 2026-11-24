@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Buduje mały plik SQLite z rozkładem KM + SKM Warszawa + ŁKA + WKD dla rozszerzenia Karoo.
+"""Buduje mały plik SQLite z rozkładem dla rozszerzenia Karoo (region `--region`).
+
+Regiony (`REGIONS`): `lodz` (domyślny, „Pociąg do Łodzi") — ŁKA + POLREGIO do Łodzi Kaliskiej,
+Fabrycznej i Widzewa, tylko kursy dowożące do którejś z nich; `warszawa` — KM + SKM Warszawa +
+ŁKA + WKD (wersja „Pociąg do Warszawy", z której ta powstała).
 
 Wejście: rozkład planowy z API Otwarte Dane Kolejowe PKP PLK (https://pdp-api.plk-sa.pl,
 `/api/v1/schedules/shortened`) — jedno zapytanie na całe okno dat. Klucz API w zmiennej
@@ -100,6 +104,43 @@ DEFAULT_TARGETS = [
 ]
 # Domyślne cele, których brak (bo brak kursów WKD) to tylko ostrzeżenie.
 OPTIONAL_TARGETS = {"Warszawa Śródmieście WKD"}
+# Zostają tylko kursy z wysiadaniem na którymś z celów, przycięte po ostatnim takim przystanku.
+ONLY_VIA_TARGETS = False
+
+
+@dataclass(frozen=True)
+class Region:
+    carriers: dict
+    targets: list
+    optional_agencies: frozenset = frozenset()
+    optional_targets: frozenset = frozenset()
+    only_via_targets: bool = False
+
+
+REGIONS = {
+    "warszawa": Region(dict(CARRIERS), [list(g) for g in DEFAULT_TARGETS], frozenset(OPTIONAL_AGENCIES),
+                       frozenset(OPTIONAL_TARGETS)),
+    # Awaryjny powrót do Łodzi: bez PKP Intercity (rower tylko z rezerwacją). POLREGIO jeździ po
+    # całym kraju — bez `only_via_targets` baza przekroczyłaby MAX_DB_BYTES.
+    "lodz": Region(
+        carriers={"ŁKA": "LKA", "PR": "PR"},
+        targets=[["Łódź Kaliska"], ["Łódź Fabryczna"], ["Łódź Widzew"]],
+        only_via_targets=True,
+    ),
+}
+DEFAULT_REGION = "lodz"
+
+
+def apply_region(name: str) -> None:
+    """Ustawia stałe modułu (przewoźnicy, cele) dla regionu — reszta kodu bez zmian."""
+    global CARRIERS, DEFAULT_TARGETS, OPTIONAL_AGENCIES, OPTIONAL_TARGETS, ONLY_VIA_TARGETS, AGENCY_ORDER
+    r = REGIONS[name]
+    CARRIERS = dict(r.carriers)
+    DEFAULT_TARGETS = [list(g) for g in r.targets]
+    OPTIONAL_AGENCIES = set(r.optional_agencies)
+    OPTIONAL_TARGETS = set(r.optional_targets)
+    ONLY_VIA_TARGETS = r.only_via_targets
+    AGENCY_ORDER = {a: i for i, a in enumerate(CARRIERS.values())}
 
 FLAG_NO_PICKUP = 1
 FLAG_NO_DROP_OFF = 2
@@ -227,6 +268,20 @@ def stop_platform(st: dict, date: str | None) -> tuple[str | None, str | None]:
     return platform or None, track or None
 
 
+def trim_to_targets(stops: list[tuple], dict_stations: dict) -> list[tuple] | None:
+    """Przycina kurs po ostatnim przystanku-celu z wysiadaniem; None, gdy kurs nie dowozi do celu.
+
+    `stops`: (st, sid, arr, dep, flags). Cel na pierwszym przystanku się nie liczy.
+    """
+    names = {n for group in DEFAULT_TARGETS for n in group}
+    last = None
+    for i, (_, sid, _, _, flags) in enumerate(stops):
+        name = (dict_stations.get(str(sid)) or {}).get("nm")
+        if i > 0 and name in names and not flags & FLAG_NO_DROP_OFF:
+            last = i
+    return stops[: last + 1] if last is not None else None
+
+
 def load_feed(data: dict, window: tuple[dt.date, dt.date]) -> Feed:
     """Zamienia odpowiedź `/schedules/shortened` (z `fullRoute=true`) na kursy i stacje."""
     start, end = date_int(window[0]), date_int(window[1])
@@ -238,6 +293,7 @@ def load_feed(data: dict, window: tuple[dt.date, dt.date]) -> Feed:
     stations: dict[int, Station] = {}
     skipped_carrier = 0
     skipped_stops = 0
+    skipped_not_target = 0
     for route in data.get("rt") or ():
         agency = CARRIERS.get(route.get("cc", ""))
         if agency is None:
@@ -262,15 +318,21 @@ def load_feed(data: dict, window: tuple[dt.date, dt.date]) -> Feed:
             arr = dep if arr is None else arr
             dep = arr if dep is None else dep
             sid = int(st["id"])
+            flags = STOP_TYPE_FLAGS.get(st.get("sti") or 0, 0)
+            stops.append((st, sid, arr, dep, flags))
+        if ONLY_VIA_TARGETS:
+            stops = trim_to_targets(stops, dict_stations)
+            if stops is None:
+                skipped_not_target += 1
+                continue
+        if len(stops) < 2:
+            continue
+        for _, sid, *_ in stops:
             if sid not in stations:
                 info = dict_stations.get(str(sid))
                 if not info or info.get("lat") is None or info.get("lon") is None:
                     raise BuildError(f"Stacja {sid} bez współrzędnych w słowniku")
                 stations[sid] = Station(id=sid, name=info["nm"], lat=float(info["lat"]), lon=float(info["lon"]))
-            flags = STOP_TYPE_FLAGS.get(st.get("sti") or 0, 0)
-            stops.append((st, sid, arr, dep, flags))
-        if len(stops) < 2:
-            continue
         for i, (_, _, arr, dep, _) in enumerate(stops):
             if dep < arr or (i and arr < stops[i - 1][3]):
                 raise BuildError(f"Czasy nie rosną w kursie {route['sid']}/{route['oid']}")
@@ -309,6 +371,8 @@ def load_feed(data: dict, window: tuple[dt.date, dt.date]) -> Feed:
         log.info("Pominięto %d kursów innych przewoźników", skipped_carrier)
     if skipped_stops:
         log.info("Pominięto %d przejazdów bez postoju", skipped_stops)
+    if skipped_not_target:
+        log.info("Pominięto %d kursów niedojeżdżających do stacji docelowych", skipped_not_target)
     log.info("Kursy w oknie: %d (po scaleniu identycznych), stacje: %d", len(trips), len(stations))
     return Feed(list(trips.values()), stations, str(data.get("ts", "")))
 
@@ -405,6 +469,7 @@ CREATE INDEX stop_time_station_dep ON stop_time(station_id, dep_s);
 """
 
 AGENCY_ORDER = {"KM": 0, "SKM": 1, "LKA": 2, "WKD": 3}
+apply_region(DEFAULT_REGION)
 
 
 @dataclass
@@ -611,8 +676,12 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--today", type=dt.date.fromisoformat, default=None, help="data „dziś\" (Europe/Warsaw)")
     p.add_argument("--previous-manifest", type=Path, default=None, help="poprzednio opublikowany manifest.json")
     p.add_argument("--force", action="store_true", help="buduj nawet bez zmian w źródle")
+    p.add_argument("--region", choices=sorted(REGIONS), default=DEFAULT_REGION,
+                   help="przewoźnicy i stacje docelowe (domyślnie lodz)")
     args = p.parse_args(argv)
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    apply_region(args.region)
+    log.info("Region: %s, przewoźnicy: %s", args.region, ", ".join(CARRIERS))
 
     today = args.today or dt.datetime.now(TZ).date()
     window = (today - dt.timedelta(days=WINDOW_BEFORE_DAYS), today + dt.timedelta(days=WINDOW_AFTER_DAYS))

@@ -17,6 +17,15 @@ FIXTURE = Path(__file__).parent / "fixtures" / "pdp_schedules.json"
 TODAY = dt.date(2026, 10, 26)  # poniedziałek
 
 
+@pytest.fixture(autouse=True)
+def region_warszawa(monkeypatch):
+    """Te testy dotyczą regionu warszawskiego (fixture KM/SKM/ŁKA/WKD); łódzkie: test_lodz.py."""
+    monkeypatch.setattr(bt, "DEFAULT_REGION", "warszawa")
+    bt.apply_region("warszawa")
+    yield
+    bt.apply_region("lodz")
+
+
 @pytest.fixture
 def schedules():
     """Kopia fixture jako słownik, żeby testy mogły ją modyfikować."""
