@@ -163,10 +163,12 @@ object TileText {
             if (t.isBus) add(Seg(" $BUS"))
             if (platform) platformSeg(t)?.let { add(Seg(" ")); add(it) }
         }
-        val full = segs(NameShortener.short(o.station.name, 16), platform = true)
+        // Bez „Łódź " — każda stacja jest w Łodzi albo obok, a pełne „Żabieniec" mieści się w linii.
+        val name = localName(o.station.name)
+        val full = segs(NameShortener.short(name, 16), platform = true)
         return TileLine(
             full, nearbyEmphasis(o), LineSize.LARGE, badge = "OSTATNI".takeIf { o.isLast }, keepWithNext = keepWithNext, times = true,
-            variants = listOf(segs(NameShortener.short(o.station.name, 16), false), segs(NameShortener.short(o.station.name, 11), false)),
+            variants = listOf(segs(NameShortener.short(name, 16), false), segs(NameShortener.short(name, 11), false)),
         )
     }
 
@@ -176,6 +178,9 @@ object TileText {
 
     private fun compactTime(o: NearbyOption?): List<Seg> =
         o?.let { listOf(Seg(if (it.tomorrow) "j" else "")) + depSegs(it.train, tight = true) } ?: listOf(Seg("—"))
+
+    /** „Łódź Żabieniec" → „Żabieniec" (stacje odjazdu w trybie awaryjnym); inne bez zmian. */
+    fun localName(name: String): String = name.removePrefix("Łódź ").ifBlank { name }
 
     private fun day(o: NearbyOption) = if (o.tomorrow) "jutro " else ""
 

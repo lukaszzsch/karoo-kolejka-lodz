@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Pełne nazwy stacji odjazdu na kafelku (2026-12-07)
+
+- Tryb awaryjny, wysoki kafel: stacja odjazdu bez „Łódź " („Żabieniec" zamiast „Ł. Żabieni…"),
+  więc częściej mieści się też peron.
+
 ### Pociąg do Łodzi na nowej bazie: opóźnienia na żywo, rozkład z API PDP (2026-11-24, 0.4.0-lodz)
 
 Tryb łódzki (dotąd osobne łatki na wersji z 25.10) nałożony od nowa na aktualną wersję

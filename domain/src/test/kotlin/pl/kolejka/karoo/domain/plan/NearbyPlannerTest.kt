@@ -225,6 +225,20 @@ class NearbyPlannerTest {
     }
 
     @Test
+    fun `departure station without Lodz prefix on tall tile`() {
+        val zab = station(1400, "Łódź Żabieniec", north(1_000.0))
+        val all = stations + zab
+        val now = at(17, 0)
+        val trips = listOf(trip(1, 1400, s(17, 30), s(17, 35)))
+        val p = NearbyPlanner(TrainPlanner(InMemoryTimetable(all, trips), Clock.fixed(now, ZoneOffset.UTC)), SpatialIndex(all), Clock.fixed(now, ZoneOffset.UTC))
+        val st = p.plan(pos, S15, targets, data) as TileState.Nearby
+        val tall = TileText.lines(TileModel(st, stationName = { "Łódź Kaliska" }), TileLayout.TALL).map { it.text }
+        assertTrue(tall.toString(), tall[1].startsWith("${TileText.BIKE} Żabieniec 17:30→17:35"))
+        assertEquals("Żabieniec", TileText.localName("Łódź Żabieniec"))
+        assertEquals("Zgierz", TileText.localName("Zgierz"))
+    }
+
+    @Test
     fun `lodz names shortened`() {
         assertEquals("Kali.", NameShortener.tiny("Łódź Kaliska"))
         assertEquals("Ł. Kaliska", NameShortener.short("Łódź Kaliska", 10))
