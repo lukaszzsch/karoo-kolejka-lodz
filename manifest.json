@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "version": "20261212-8084b8a0",
+  "sha256": "169e4d7e26f7c9b98356a57627c8b0724522ce7f35090a45e9a27724b8e22c62",
+  "size_bytes": 239605,
+  "url": "timetable-20261212-8084b8a0.sqlite.gz",
+  "generated_at": "2026-12-12T15:49:40+00:00",
+  "valid_from": "2026-12-11",
+  "valid_to": "2026-12-26",
+  "carriers_valid_to": {
+    "LKA": "2026-12-26",
+    "PR": "2026-12-26"
+  },
+  "sources": {
+    "pdp": {
+      "schedules_version": "045fd0bb-20d2-4c54-a1b7-f3cc6e3bdc78"
+    }
+  }
+}
